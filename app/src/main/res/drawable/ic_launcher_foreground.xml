@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Le livre violet, réduit pour rester dans la zone visible de l'icône arrondie. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="57" android:scaleX="0.78" android:scaleY="0.78">
+        <path android:fillColor="#C9A0F0"
+            android:pathData="M22,34 C32,30 44,30 52,36 L52,80 C44,74 32,74 22,78 Z" />
+        <path android:fillColor="#E9D6FA"
+            android:pathData="M86,34 C76,30 64,30 56,36 L56,80 C64,74 76,74 86,78 Z" />
+    </group>
+</vector>

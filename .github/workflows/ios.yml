@@ -1,0 +1,53 @@
+name: Build iOS
+
+# Compile l'appli iPad/iPhone sur un Mac de GitHub (pas besoin d'Xcode chez toi).
+# Le .ipa n'est pas signé : SideStore le signe avec ton Apple ID gratuit à l'installation.
+on:
+  push:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests de la logique (DevinciCore)
+        working-directory: ios/DevinciCore
+        run: swift test
+      - name: Générer le projet Xcode
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Compiler (sans signature)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project Devinci.xcodeproj -scheme Devinci -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -n 80
+      - name: Emballer le .ipa
+        working-directory: ios
+        run: |
+          rm -rf Payload && mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Devinci.app Payload/
+          zip -qry Devinci.ipa Payload
+          ls -la Devinci.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: devinci-ipa
+          path: ios/Devinci.ipa
+      - name: Publier dans la Release « latest »
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "Devinci+ (dernière version)" --notes "Téléchargements : voir le README."
+          gh release upload latest ios/Devinci.ipa --clobber
