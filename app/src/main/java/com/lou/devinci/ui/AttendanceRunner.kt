@@ -46,6 +46,8 @@ class AttendanceRunner(
     private var attempts = 0
     private var inFlight = false
     private var clicked = false
+    /** Dernier message d'alerte de la page (souvent la réponse de l'école après l'appui). */
+    private var lastAlert: String? = null
     private val start = event.start.format(DateTimeFormatter.ofPattern("HH:mm"))
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -72,6 +74,13 @@ class AttendanceRunner(
             }
         }
         w.webChromeClient = object : WebChromeClient() {
+            // « Êtes-vous sûr ? » natif de la page : oui (c'est toi qui as demandé la validation), sans fenêtre.
+            override fun onJsConfirm(view: WebView, url: String, message: String, result: android.webkit.JsResult): Boolean {
+                result.confirm(); return true
+            }
+            override fun onJsAlert(view: WebView, url: String, message: String, result: android.webkit.JsResult): Boolean {
+                lastAlert = message; result.confirm(); return true
+            }
             override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
                 val has = ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                     ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -143,6 +152,8 @@ class AttendanceRunner(
                 if (res == "clicked") clicked = true
                 when {
                     res == "clicked" -> { step = Step.READ_RESULT; attempts = 0; schedule(2500) }
+                    res == "done" -> finish(Outcome.Result(AttendanceText.State.VALIDATED))
+                    res == "code" -> finish(Outcome.NeedsYou("L'école demande un code pour cet appel : tape-le sur la page qui va s'ouvrir."))
                     res.startsWith("text:") -> {
                         val state = AttendanceText.classify(res.removePrefix("text:"))
                         if (state == AttendanceText.State.UNKNOWN) retryOr(Outcome.NeedsYou("La page de l'appel ne ressemble pas à ce que j'attends (code demandé ?)."))
@@ -152,10 +163,24 @@ class AttendanceRunner(
                 }
                 }
             }
-            Step.READ_RESULT -> w.evaluateJavascript("document.body ? document.body.innerText : ''") { raw ->
-                val state = AttendanceText.classify(AttendanceScripts.decode(raw) ?: "")
-                if (state == AttendanceText.State.UNKNOWN) retryOr(Outcome.NeedsYou("J'ai appuyé sur le bouton de l'école mais je ne lis pas la réponse : vérifie sur la page."))
-                else finish(Outcome.Result(state))
+            Step.READ_RESULT -> w.evaluateJavascript(AttendanceScripts.RESULT_JS) { raw ->
+                val res = AttendanceScripts.decode(raw) ?: ""
+                when {
+                    res == "modal" -> schedule(1500) // fenêtre « Confirmer ? » de la page acceptée : on relit ensuite
+                    res.startsWith("ok:") -> finish(Outcome.Result(AttendanceText.State.VALIDATED))
+                    res.startsWith("err:") -> {
+                        val msg = res.removePrefix("err:")
+                        val state = AttendanceText.classify(msg)
+                        if (state != AttendanceText.State.UNKNOWN) finish(Outcome.Result(state))
+                        else finish(Outcome.NeedsYou("L'école répond : « $msg »"))
+                    }
+                    else -> {
+                        val state = AttendanceText.classify(res.removePrefix("text:") + " " + (lastAlert ?: ""))
+                        if (state == AttendanceText.State.UNKNOWN && lastAlert != null && attempts >= 2) finish(Outcome.NeedsYou("L'école répond : « $lastAlert »"))
+                        else if (state == AttendanceText.State.UNKNOWN) retryOr(Outcome.NeedsYou("J'ai appuyé sur le bouton de l'école mais je ne lis pas la réponse : vérifie sur la page."))
+                        else finish(Outcome.Result(state))
+                    }
+                }
             }
             Step.DONE -> Unit
         }

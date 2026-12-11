@@ -192,6 +192,8 @@ class AttendanceActivity : AppCompatActivity() {
                         attempts = 0
                         scheduleStep(2500)
                     }
+                    res == "done" -> finish(AttendanceText.State.VALIDATED)
+                    res == "code" -> { step = Step.DONE; status.text = "L'école demande un code : tape-le ci-dessous puis valide." }
                     res.startsWith("text:") -> {
                         val state = AttendanceText.classify(res.removePrefix("text:"))
                         if (state == AttendanceText.State.UNKNOWN) retryOrGiveUp("Pas de bouton de validation trouvé : regarde la page ci-dessous.")
@@ -200,8 +202,12 @@ class AttendanceActivity : AppCompatActivity() {
                     else -> retryOrGiveUp("Pas de bouton de validation trouvé : regarde la page ci-dessous.")
                 }
             }
-            Step.READ_RESULT -> web.evaluateJavascript("document.body ? document.body.innerText : ''") { raw ->
-                val state = AttendanceText.classify(AttendanceScripts.decode(raw) ?: "")
+            Step.READ_RESULT -> web.evaluateJavascript(AttendanceScripts.RESULT_JS) { raw ->
+                val res = AttendanceScripts.decode(raw) ?: ""
+                if (res == "modal") { scheduleStep(1500); return@evaluateJavascript }
+                if (res.startsWith("ok:")) { finish(AttendanceText.State.VALIDATED); return@evaluateJavascript }
+                if (res.startsWith("err:")) { status.text = "L'école répond : « ${res.removePrefix("err:")} »"; step = Step.DONE; return@evaluateJavascript }
+                val state = AttendanceText.classify(res.removePrefix("text:"))
                 if (state == AttendanceText.State.UNKNOWN) retryOrGiveUp(
                     "Bouton de l'école appuyé. Vérifie ci-dessous que l'appel est bien validé (l'école demande peut-être ta position ou un code).",
                 ) else finish(state)
