@@ -106,24 +106,31 @@ class Prefs(context: Context) {
             (0 until a.length()).map { a.getJSONObject(it) }.map {
                 com.lou.devinci.core.OwnSession(
                     it.getString("id"), ZonedDateTime.parse(it.getString("start")), it.getInt("minutes"),
-                    Assessment(
+                    if (it.optString("examDate").isEmpty()) null else Assessment(
                         ZonedDateTime.parse(it.getString("examDate")), it.getString("title"),
                         it.optString("code").ifEmpty { null }, Assessment.Kind.valueOf(it.getString("kind")),
                     ),
+                    it.optString("label").ifEmpty { null },
                 )
             }
         }.getOrDefault(emptyList())
         set(v) {
             val a = JSONArray()
             v.forEach {
-                a.put(
-                    JSONObject().put("id", it.id).put("start", it.start.toString()).put("minutes", it.minutes)
-                        .put("examDate", it.assessment.date.toString()).put("title", it.assessment.title)
-                        .put("code", it.assessment.code ?: "").put("kind", it.assessment.kind.name),
-                )
+                val o = JSONObject().put("id", it.id).put("start", it.start.toString()).put("minutes", it.minutes)
+                    .put("label", it.label ?: "")
+                it.assessment?.let { x ->
+                    o.put("examDate", x.date.toString()).put("title", x.title).put("code", x.code ?: "").put("kind", x.kind.name)
+                }
+                a.put(o)
             }
             sp.edit().putString("own_sessions", a.toString()).apply()
         }
+
+    /** Créneaux proposés par l'appli que tu as supprimés (clés [com.lou.devinci.core.StudyEdits.key]). */
+    var removedSlots: Set<String>
+        get() = sp.getStringSet("removed_slots", emptySet())?.toSet() ?: emptySet()
+        set(v) = sp.edit().putStringSet("removed_slots", v).apply()
 
     /** Annonces traitées (ajoutées ou ignorées) : on ne les propose plus. */
     fun isAnnouncementHandled(id: Long) = sp.getBoolean("ann_$id", false)

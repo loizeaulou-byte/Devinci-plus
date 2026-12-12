@@ -45,16 +45,18 @@ data class StudySlot(
     val sessions: Int = 0,
     /** Séance ajoutée par toi avec le « + » (identifiant), null si l'appli l'a proposée. */
     val ownId: String? = null,
+    /** Nom libre que tu as donné à ta séance (« Colles », « Fiches »…), sans épreuve associée. */
+    val label: String? = null,
 ) {
-    val isRevision: Boolean get() = forAssessment != null
+    val isRevision: Boolean get() = forAssessment != null || label != null
     val isOwn: Boolean get() = ownId != null
-    val subject: String get() = forEvent?.title ?: forAssessment!!.title
+    val subject: String get() = label ?: forEvent?.title ?: forAssessment?.title ?: "Révisions"
     val code: String? get() = forEvent?.code ?: forAssessment?.code
     val title: String
         get() = when {
             forEvent != null -> "Préparer TD $subject"
             ownId != null -> "Réviser $subject (ma séance)"
-            else -> "Réviser $subject (${forAssessment!!.kind.label} $session/$sessions)"
+            else -> "Réviser $subject (${forAssessment?.kind?.label ?: ""} $session/$sessions)"
         }
 }
 

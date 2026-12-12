@@ -75,7 +75,7 @@ class CourseCards(
         }
         v.findViewById<TextView>(R.id.timeRange).text = timeText(s.start, s.end, showDate)
         v.findViewById<TextView>(R.id.where).text = s.forEvent?.let { "Pour le TD du " + it.start.format(day) + " à " + it.start.format(hour) }
-            ?: s.forAssessment!!.let { "${it.kind.label} le " + it.date.format(day) }
+            ?: s.forAssessment?.let { "${it.kind.label} le " + it.date.format(day) }
         v.findViewById<TextView>(R.id.teacher).visibility = View.GONE
         v.findViewById<View>(R.id.attendanceButton).visibility = View.GONE
 
@@ -106,7 +106,8 @@ class CourseCards(
 
     fun editStudy(s: StudySlot, allAssessments: List<Assessment> = emptyList()) {
         val (events, slots) = planning()
-        StudySlotEditor.show(activity, prefs, s, studyCard(s, allAssessments = allAssessments, editable = false), events, slots, onChanged)
+        val assessments = allAssessments.ifEmpty { Assessment.fromEvents(events) + prefs.manualAssessments }
+        StudySlotEditor.show(activity, prefs, s, studyCard(s, allAssessments = allAssessments, editable = false), events, slots, assessments, onChanged)
     }
 
     /** Gros bouton d'état de l'appel, comme dans myDevinci. Un appui lance la validation sur la page de l'école. */
