@@ -73,6 +73,13 @@
                 android:textSize="14sp"
                 android:visibility="gone" />
 
+            <TextView android:id="@+id/infosTitle" style="@style/SectionTitle" android:layout_width="match_parent" android:paddingVertical="4dp" android:text="Infos importantes" />
+            <LinearLayout
+                android:id="@+id/infosContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
             <TextView android:id="@+id/announcementsTitle" style="@style/SectionTitle" android:text="Annonces : épreuves repérées" android:visibility="gone" />
             <LinearLayout
                 android:id="@+id/announcementsContainer"
