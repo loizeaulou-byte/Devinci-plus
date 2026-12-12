@@ -23,6 +23,11 @@ import com.lou.devinci.core.StudyEdits
 import com.lou.devinci.core.StudyPlanner
 import com.lou.devinci.data.AppLinks
 import com.lou.devinci.data.CalendarRepository
+import com.lou.devinci.data.InfoStore
+import com.lou.devinci.core.InfoFeed
+import com.lou.devinci.core.InfoItem
+import com.lou.devinci.core.InfoSource
+import com.lou.devinci.notify.InfoListener
 import com.lou.devinci.data.MoodleAnnouncement
 import com.lou.devinci.data.MoodleRepository
 import com.lou.devinci.data.Prefs
@@ -48,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     private var announcements: List<MoodleAnnouncement> = emptyList()
     private val messages = mutableListOf<String>()
     private var coursesOpen = false
+    private var infosOpen = false
     private var firstRender = true
     private var allSlots: List<com.lou.devinci.core.StudySlot> = emptyList()
 
@@ -99,8 +105,14 @@ class MainActivity : AppCompatActivity() {
 
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
+    override fun onPause() {
+        InfoStore.onChange = null
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        InfoStore.onChange = { runOnUiThread { if (!isFinishing) renderInfos() } }
         // Affichage immédiat depuis la copie locale, puis mise à jour en ligne (EDT + Moodle) à chaque ouverture.
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
@@ -169,6 +181,7 @@ class MainActivity : AppCompatActivity() {
         if (slots.isEmpty()) studyBox.addView(note("Rien de prévu pour les 2 prochains soirs."))
         slots.forEach { studyBox.addView(cards.studyCard(it, allAssessments = assessments)) }
 
+        renderInfos()
         renderAnnouncements(now)
 
         // Menu déroulant, replié au lancement : un appui sur le titre l'ouvre ou le ferme.
@@ -196,6 +209,132 @@ class MainActivity : AppCompatActivity() {
             row.setOnClickListener { cards.openCourse(c) }
             coursesBox.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
+    }
+
+    /**
+     * « Infos importantes » : dernières notifications de Teams, Outlook et Viva Engage.
+     * Appui = ouvre la conversation ou le mail ; appui long = masquer.
+     */
+    private fun renderInfos() {
+        val box = findViewById<LinearLayout>(R.id.infosContainer)
+        val title = findViewById<TextView>(R.id.infosTitle)
+        box.removeAllViews()
+        if (!InfoListener.isEnabled(this)) {
+            title.text = "Infos importantes"
+            title.setOnClickListener(null)
+            val card = infoCard()
+            card.addView(TextView(this).apply {
+                text = "Pour voir ici tes messages Teams, tes mails et Viva Engage, autorise Devinci+ à lire leurs notifications. " +
+                    "Seules ces trois applis sont lues, et rien ne sort de ton téléphone."
+                setTextColor(getColor(R.color.text_primary)); textSize = 14f
+            })
+            card.addView(TextView(this).apply {
+                text = "Si l'interrupteur est grisé : Infos de l'appli → ⋮ en haut à droite → « Autoriser les paramètres restreints », puis réessaie."
+                setTextColor(getColor(R.color.text_secondary)); textSize = 12f
+                setPadding(0, dp(6), 0, 0)
+            })
+            val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            buttons.addView(MaterialButton(this).apply {
+                text = "Autoriser"
+                setOnClickListener { openListenerSettings() }
+            })
+            buttons.addView(MaterialButton(this, null, android.R.attr.borderlessButtonStyle).apply {
+                text = "Infos de l'appli"
+                setTextColor(getColor(R.color.accent))
+                setOnClickListener {
+                    startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName")))
+                }
+            })
+            card.addView(buttons)
+            box.addView(card)
+            return
+        }
+        val items = InfoStore.load(this)
+        val shown = if (infosOpen) items.take(30) else items.take(4)
+        title.text = "Infos importantes" + if (items.size > 4) "  (${items.size}) " + (if (infosOpen) "▾" else "▸") else ""
+        title.setOnClickListener { if (items.size > 4) { infosOpen = !infosOpen; renderInfos() } }
+        if (items.isEmpty()) { box.addView(note("Rien de nouveau. Les prochains messages Teams, mails et posts Viva Engage arriveront ici.")); return }
+        val now = System.currentTimeMillis()
+        shown.forEach { item -> box.addView(infoRow(item, now)) }
+    }
+
+    private fun infoRow(item: InfoItem, now: Long): View {
+        val color = when (item.source) {
+            InfoSource.TEAMS -> R.color.accent
+            InfoSource.MAIL -> R.color.study
+            InfoSource.ENGAGE -> R.color.course_green_edge
+        }
+        val card = infoCard()
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+        head.addView(View(this).apply {
+            setBackgroundResource(R.drawable.dot)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(getColor(color))
+            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) }
+        })
+        head.addView(TextView(this).apply {
+            text = item.source.label
+            setTextColor(getColor(color)); textSize = 12f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        head.addView(TextView(this).apply { text = InfoFeed.ago(item.postedAt, now); setTextColor(getColor(R.color.text_secondary)); textSize = 12f })
+        card.addView(head)
+        if (item.title.isNotBlank()) card.addView(TextView(this).apply {
+            text = item.title; setTextColor(getColor(R.color.text_primary)); textSize = 15f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        if (item.text.isNotBlank()) card.addView(TextView(this).apply {
+            text = item.text; setTextColor(getColor(R.color.text_secondary)); textSize = 13f
+            maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        card.isClickable = true
+        card.setOnClickListener { openInfo(item) }
+        card.setOnLongClickListener {
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle(item.title.ifBlank { item.source.label })
+                .setMessage(item.text)
+                .setPositiveButton("Ouvrir") { _, _ -> openInfo(item) }
+                .setNegativeButton("Masquer") { _, _ -> InfoStore.remove(this, item.id); renderInfos() }
+                .show()
+            true
+        }
+        return card
+    }
+
+    private fun infoCard() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundResource(R.drawable.card_bg)
+        setPadding(dp(16), dp(10), dp(16), dp(10))
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+    }
+
+    /** Ouvre la conversation ou le mail d'origine si la notification est encore connue, sinon l'appli. */
+    @Suppress("DEPRECATION")
+    private fun openInfo(item: InfoItem) {
+        val action = InfoStore.action(item.id)
+        val sent = action != null && runCatching {
+            if (Build.VERSION.SDK_INT >= 34) {
+                val opts = android.app.ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                action.send(this, 0, null, null, null, null, opts.toBundle())
+            } else action.send()
+        }.isSuccess
+        if (sent) return
+        AppLinks.open(this, when (item.source) {
+            InfoSource.TEAMS -> AppLinks.TEAMS
+            InfoSource.MAIL -> AppLinks.OUTLOOK
+            InfoSource.ENGAGE -> if (item.packageName == InfoFeed.ENGAGE_PKG) AppLinks.VIVA_ENGAGE else AppLinks.OUTLOOK
+        })
+    }
+
+    private fun openListenerSettings() {
+        val component = android.content.ComponentName(this, InfoListener::class.java)
+        val detail = if (Build.VERSION.SDK_INT >= 30)
+            Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component.flattenToString())
+        else null
+        val ok = detail != null && runCatching { startActivity(detail) }.isSuccess
+        if (!ok) runCatching { startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
     }
 
     /** Annonces Moodle des 45 derniers jours qui parlent d'une épreuve, à ajouter (ou ignorer). */

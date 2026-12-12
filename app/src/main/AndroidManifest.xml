@@ -47,6 +47,16 @@
         <activity android:name=".ui.AttendanceActivity" android:exported="false" android:configChanges="orientation|screenSize" />
         <activity android:name=".ui.SettingsActivity" android:exported="false" />
         <activity android:name=".ui.LoginActivity" android:exported="false" />
+        <!-- « Infos importantes » : lit seulement les notifications de Teams, Outlook et Viva Engage. -->
+        <service
+            android:name=".notify.InfoListener"
+            android:exported="true"
+            android:label="Devinci+ : infos importantes"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <receiver android:name=".notify.ReminderReceiver" android:exported="false" />
         <receiver android:name=".notify.BootReceiver" android:exported="true">
             <intent-filter>
