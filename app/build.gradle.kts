@@ -11,8 +11,8 @@ android {
         applicationId = "com.lou.devinci"
         minSdk = 26
         targetSdk = 36
-        versionCode = 17
-        versionName = "1.4"
+        versionCode = 18
+        versionName = "1.4.1"
     }
 
     // Clé de debug fixe, commitée exprès : sans elle, chaque compilation GitHub signerait l'APK

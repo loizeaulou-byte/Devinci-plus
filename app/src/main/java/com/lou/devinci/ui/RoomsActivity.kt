@@ -125,8 +125,17 @@ class RoomsActivity : AppCompatActivity() {
         // Sinon on corrige et on attend le rechargement (au plus 3 fois), pour ne jamais lire l'ancienne page.
         if (!prepared) {
             web.evaluateJavascript(prepareJs(day)) { raw ->
-                if (decode(raw) == "submitted" && ++submits <= 3) schedule(3000)
-                else { prepared = true; step() }
+                val res = decode(raw)
+                when {
+                    res == "ready" -> { prepared = true; step() }
+                    res == "submitted" && ++submits <= 3 -> schedule(3000)
+                    // Jamais lire la page d'un autre jour : on montre la page de l'école.
+                    else -> {
+                        loading = false
+                        status.text = "Je n'arrive pas à mettre la page de l'école sur le ${label(day).lowercase()}. Voici la page :"
+                        showWeb(true)
+                    }
+                }
             }
             return
         }
@@ -313,41 +322,76 @@ class RoomsActivity : AppCompatActivity() {
         }
     }
 
-    /** Met la page sur le bon jour et le campus de Montpellier, puis « Mettre à jour » si besoin. */
+    /**
+     * Met la page sur le bon jour et sur « MTPL - Salles de cours ».
+     * La page de l'école choisit le jour par l'adresse (?day=…, comme ses boutons « Aujourd'hui », « mardi 8 »…) :
+     * on suit le bouton du jour voulu, ou on construit l'adresse dans le même format.
+     * Renvoie 'ready' (bonne page), 'submitted' (page en cours de rechargement) ou 'unknown' (jour introuvable).
+     */
     private fun prepareJs(date: LocalDate): String {
         val fr = JSONObject.quote(date.format(DateTimeFormatter.ofPattern("dd-MM-yyyy")))
         val iso = JSONObject.quote(date.toString())
+        val isToday = if (date == today) "true" else "false"
         return """
-            (function(d, iso){
+            (function(d, iso, isToday){
               function fire(e){ e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true})); }
-              var changed = false;
-              // Catégorie « MTPL - Salles de cours » (pas les bureaux ou petites salles d'une autre catégorie).
-              document.querySelectorAll('select').forEach(function(s){
+              var p = iso.split('-');
+              var wanted = [d, iso, p[2]+'/'+p[1]+'/'+p[0], p[2]+'.'+p[1]+'.'+p[0]];
+              function same(v){ return !!v && wanted.indexOf(String(v).trim()) >= 0; }
+              function inFormatOf(v){
+                v = String(v || '').trim();
+                if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return iso;
+                if (/^\d{2}[-\/.]\d{2}[-\/.]\d{4}$/.test(v)) return d.replace(/-/g, v.charAt(2));
+                return null;
+              }
+              function updateBtn(){
+                return document.querySelector('#select_day_btn') || Array.prototype.slice.call(document.querySelectorAll('button, input[type=submit], a.btn'))
+                  .find(function(b){ return /mettre [aà] jour|actualiser|rechercher|afficher/i.test(b.innerText || b.value || ''); });
+              }
+              // 1. Catégorie « MTPL - Salles de cours ».
+              var deptChanged = false;
+              var sels = document.querySelectorAll('#salle_dpt').length ? document.querySelectorAll('#salle_dpt') : document.querySelectorAll('select');
+              sels.forEach(function(s){
                 var cur = s.options[s.selectedIndex] ? s.options[s.selectedIndex].text : '';
                 if (/MTPL.*salles? de cours/i.test(cur)) return;
                 var want = -1;
                 for (var i = 0; i < s.options.length; i++) if (/MTPL.*salles? de cours/i.test(s.options[i].text)) { want = i; break; }
                 if (want < 0 && !/MTPL|Montpellier/i.test(cur))
                   for (var j = 0; j < s.options.length; j++) if (/MTPL|Montpellier/i.test(s.options[j].text)) { want = j; break; }
-                if (want >= 0 && s.selectedIndex !== want) { s.selectedIndex = want; fire(s); changed = true; }
+                if (want >= 0 && s.selectedIndex !== want) { s.selectedIndex = want; fire(s); deptChanged = true; }
               });
-              document.querySelectorAll('input').forEach(function(inp){
-                var v = inp.value || '';
-                if (/^\d{2}[-\/.]\d{2}[-\/.]\d{4}$/.test(v)) {
-                  var nv = d.replace(/-/g, v.charAt(2));
-                  if (v !== nv) { inp.value = nv; fire(inp); changed = true; }
-                } else if (inp.type === 'date' || /^\d{4}-\d{2}-\d{2}$/.test(v)) {
-                  if (v !== iso) { inp.value = iso; fire(inp); changed = true; }
-                }
-              });
-              if (!changed) return 'ready';
-              var btn = Array.prototype.slice.call(document.querySelectorAll('button, input[type=submit], a.btn'))
-                .find(function(b){ return /mettre [aà] jour|actualiser|rechercher|afficher/i.test(b.innerText || b.value || ''); });
-              if (btn) { btn.click(); return 'submitted'; }
-              var f = document.querySelector('form');
-              if (f) { f.submit(); return 'submitted'; }
-              return 'ready';
-            })($fr, $iso)
+              var inp = document.querySelector('#select_day');
+              if (deptChanged) {
+                if (inp) { var f0 = inFormatOf(inp.value); if (f0 && inp.value !== f0) { inp.value = f0; fire(inp); } }
+                var b0 = updateBtn();
+                if (b0) { b0.click(); return 'submitted'; }
+                var form = document.querySelector('form'); if (form) { form.submit(); return 'submitted'; }
+              }
+              // 2. Le jour affiché est-il le bon ?
+              var urlDay = new URLSearchParams(location.search).get('day');
+              if (same(urlDay)) return 'ready';
+              if (!urlDay && inp && same(inp.value)) return 'ready';
+              if (!urlDay && !inp && isToday) return 'ready';
+              // 3. Bouton du jour voulu sur la page.
+              var links = Array.prototype.slice.call(document.querySelectorAll('a[href*="day="]'));
+              for (var k = 0; k < links.length; k++) {
+                var v = null; try { v = new URL(links[k].href, location.href).searchParams.get('day'); } catch (e) {}
+                if (same(v)) { location.href = links[k].href; return 'submitted'; }
+              }
+              // 4. Adresse ?day=… dans le format des boutons ou du champ date.
+              var sample = urlDay || (links.length ? (function(){ try { return new URL(links[0].href, location.href).searchParams.get('day'); } catch (e) { return null; } })() : null);
+              var fmt = inFormatOf(sample) || (inp ? inFormatOf(inp.value) : null);
+              if (fmt && (urlDay || links.length)) {
+                var u = new URL(location.href); u.searchParams.set('day', fmt); location.href = u.toString(); return 'submitted';
+              }
+              // 5. Dernier recours : champ date + « Mettre à jour ».
+              if (inp && fmt) {
+                inp.value = fmt; fire(inp);
+                var b1 = updateBtn();
+                if (b1) { b1.click(); return 'submitted'; }
+              }
+              return 'unknown';
+            })($fr, $iso, $isToday)
         """.trimIndent()
     }
 
