@@ -40,4 +40,11 @@ class VacationAndOwnTest {
         assertEquals(at(2026, 12, 16, 11), moved.end)
         assertEquals(listOf("Algèbre"), OwnSession.subjects(listOf(exam, exam.copy(date = exam.date.plusDays(1))), at(2026, 12, 7, 9)).map { it.title })
     }
+
+    @Test fun seanceAuNomLibre() {
+        val own = OwnSession("b2", at(2026, 12, 15, 15), 60, null, label = "Colles").toSlot()
+        assertTrue(own.isRevision)
+        assertEquals("Colles", own.subject)
+        assertEquals("own:b2", StudyEdits.key(own))
+    }
 }

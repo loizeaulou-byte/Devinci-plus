@@ -37,6 +37,7 @@ object StudySlotEditor {
         header: View?,
         events: List<CourseEvent>,
         allSlots: List<StudySlot>,
+        assessments: List<com.lou.devinci.core.Assessment>,
         onChanged: () -> Unit,
     ) {
         val key = StudyEdits.key(slot)
@@ -93,13 +94,22 @@ object StudySlotEditor {
         })
         box.addView(section(activity, "Déplacer sur un créneau libre"))
         box.addView(suggestionsBox)
-        if (slot.isOwn) box.addView(MaterialButton(activity, null, android.R.attr.borderlessButtonStyle).apply {
+        // Remplacer : même heure et même durée, autre matière ou nom libre (ex. « Colles » au lieu d'Électricité).
+        box.addView(MaterialButton(activity, null, android.R.attr.borderlessButtonStyle).apply {
+            isAllCaps = false
+            text = "Remplacer par une autre matière…"
+            setTextColor(activity.getColor(R.color.accent))
+            setOnClickListener {
+                dialog.dismiss()
+                OwnSessionDialog.show(activity, prefs, slot.start, assessments, minutes, replacing = slot, onAdded = onChanged)
+            }
+        })
+        box.addView(MaterialButton(activity, null, android.R.attr.borderlessButtonStyle).apply {
             isAllCaps = false
             text = "Supprimer cette séance"
             setTextColor(activity.getColor(R.color.attendance_closed))
             setOnClickListener {
-                prefs.ownSessions = prefs.ownSessions.filterNot { it.id == slot.ownId }
-                prefs.setStudyEdit(key, null)
+                OwnSessionDialog.remove(prefs, slot)
                 dialog.dismiss(); onChanged()
             }
         })
