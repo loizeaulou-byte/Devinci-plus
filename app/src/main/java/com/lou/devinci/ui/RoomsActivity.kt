@@ -36,7 +36,7 @@ import java.util.Locale
  *
  * Les données viennent de la page my.devinci.fr/student/salles, ouverte en arrière-plan avec ta session
  * (la même que pour l'appel). L'appli lit le tableau, garde les salles MTPL- et les redessine :
- * « Libres maintenant » puis une frise par salle. Si l'école demande de te connecter, la page s'affiche.
+ * une frise par salle pour le jour choisi. Si l'école demande de te connecter, la page s'affiche.
  */
 class RoomsActivity : AppCompatActivity() {
     private lateinit var web: WebView
@@ -174,25 +174,19 @@ class RoomsActivity : AppCompatActivity() {
         val now = LocalTime.now(zone)
         val isToday = day == today
 
-        if (isToday) {
-            container.addView(section("Libres maintenant"))
-            val free = RoomParser.freeNow(rooms, now)
-            val card = card()
-            if (free.isEmpty()) card.addView(line("Aucune salle libre en ce moment.", R.color.text_secondary))
-            free.take(8).forEach { (room, until) ->
-                card.addView(freeRow(room, if (until == null) "libre jusqu'au soir" else "libre jusqu'à ${hm(until)}"))
-            }
-            if (free.size > 8) card.addView(line("+ ${free.size - 8} autres salles libres", R.color.text_secondary))
-            container.addView(card)
-        }
-
-        container.addView(section(if (isToday) "Toute la journée" else label(day)))
+        container.addView(section(label(day)))
         val dayEvents = events.filter { it.start.withZoneSameInstant(zone).toLocalDate() == day }
-        val mine = dayEvents.mapNotNull { e -> e.code?.let { "$it@${e.start.withZoneSameInstant(zone).toLocalTime()}" } }.toSet()
+        // « Tes cours » = même module, même heure ET même salle que dans ton EDT : un TD de ton module
+        // dans la salle d'à côté (autre groupe) ou un examen réparti sur plusieurs salles n'est pas à toi.
+        val mine = dayEvents.flatMap { e ->
+            val code = e.code ?: return@flatMap emptyList()
+            val t = e.start.withZoneSameInstant(zone).toLocalTime()
+            ROOM_RE.findAll(e.location.uppercase()).map { "${it.value}|$code@$t" }.toList()
+        }.toSet()
         val titles = events.filter { it.code != null }.associate { it.code!! to it.title }
         val timeline = RoomTimelineView(this).apply {
             setData(rooms, titles, mine, if (isToday) now else null)
-            onBookingClick = { room, b -> showBooking(room, b, titles, "${b.label}@${b.start}" in mine) }
+            onBookingClick = { room, b -> showBooking(room, b, titles, "${room.name.uppercase()}|${b.label}@${b.start}" in mine) }
         }
         container.addView(card().apply { setPadding(dp(4), dp(8), dp(4), dp(8)); addView(timeline) })
 
@@ -397,6 +391,7 @@ class RoomsActivity : AppCompatActivity() {
 
     companion object {
         const val URL = "https://my.devinci.fr/student/salles/"
+        private val ROOM_RE = Regex("MTPL-[A-Z0-9]+")
 
         /** Une entrée par salle MTPL- : le texte de la case du nom et celui des autres cases (créneaux). */
         private val EXTRACT_JS = """
