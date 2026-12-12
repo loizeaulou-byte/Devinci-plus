@@ -44,7 +44,7 @@ class RoomTimelineView(context: Context) : View(context) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val nowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.accent); strokeWidth = 2 * d }
 
-    /** [titles] : code module -> nom lisible (tiré de ton EDT) ; [mine] : "code@HH:mm" de tes propres cours. */
+    /** [titles] : code module -> nom lisible (tiré de ton EDT) ; [mine] : "MTPL-111|code@HH:mm" de tes propres cours. */
     fun setData(rooms: List<Room>, titles: Map<String, String>, mine: Set<String>, now: LocalTime?) {
         this.rooms = rooms; this.titles = titles; this.mine = mine; this.now = now
         requestLayout(); invalidate()
@@ -74,7 +74,7 @@ class RoomTimelineView(context: Context) : View(context) {
             for (b in room.bookings) {
                 val r = RectF(x(b.start) + d, top + 5 * d, x(b.end) - d, top + rowH - 5 * d)
                 if (r.width() <= 0) continue
-                val isMine = "${b.label}@${b.start}" in mine
+                val isMine = "${room.name.uppercase()}|${b.label}@${b.start}" in mine
                 val accent = context.getColor(
                     when { b.isReservation -> R.color.text_secondary; isMine -> R.color.accent; else -> R.color.course_green_edge },
                 )
@@ -87,7 +87,7 @@ class RoomTimelineView(context: Context) : View(context) {
                 canvas.restore()
                 val label = if (b.isReservation) "Réservée" else titles[b.label] ?: b.label
                 val w = r.width() - 6 * d
-                if (w > 14 * d) {
+                if (w > 8 * d) {
                     canvas.drawText(TextUtils.ellipsize(label, blockText, w, TextUtils.TruncateAt.END).toString(), r.left + 5 * d, r.top + 13 * d, blockText)
                     canvas.drawText(TextUtils.ellipsize("${b.start}–${b.end}", capText, w, TextUtils.TruncateAt.END).toString(), r.left + 5 * d, r.top + 26 * d, capText)
                 }
@@ -108,9 +108,19 @@ class RoomTimelineView(context: Context) : View(context) {
         return Color.rgb(ch(16), ch(8), ch(0))
     }
 
+    private var downX = 0f
+    private var downY = 0f
+
+    /** Appui = le bloc sous le doigt au moment où il se pose (pas de bloc voisin si le doigt a glissé). */
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.action == MotionEvent.ACTION_UP) {
-            hit.firstOrNull { it.first.contains(e.x, e.y) }?.let { onBookingClick?.invoke(it.second, it.third); performClick() }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y }
+            MotionEvent.ACTION_UP -> {
+                val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+                if (Math.abs(e.x - downX) <= slop && Math.abs(e.y - downY) <= slop) {
+                    hit.firstOrNull { it.first.contains(downX, downY) }?.let { onBookingClick?.invoke(it.second, it.third); performClick() }
+                }
+            }
         }
         return true
     }
